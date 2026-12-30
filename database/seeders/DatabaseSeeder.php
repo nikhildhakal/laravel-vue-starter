@@ -15,5 +15,9 @@ class DatabaseSeeder extends Seeder
             BouncerSeeder::class,
             UsersTableSeeder::class,
         ]);
+
+        if (! app()->isProduction()) {
+            $this->call(SampleCatalogSeeder::class);
+        }
     }
 }

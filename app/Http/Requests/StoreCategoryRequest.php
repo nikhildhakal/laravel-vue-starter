@@ -22,7 +22,9 @@ class StoreCategoryRequest extends BaseRequest
             }
         }
 
-        $normalized['slug'] = Str::slug((string) ($this->input('slug') ?: $this->input('name')));
+        $normalized['slug'] = $this->filled('slug')
+            ? Str::slug((string) $this->input('slug'))
+            : Category::uniqueSlug((string) $this->input('name'));
         $this->merge($normalized);
     }
 

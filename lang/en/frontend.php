@@ -56,6 +56,7 @@ return [
             'id' => 'ID',
             'name' => 'Name',
             'slug' => 'Slug',
+            'slug_auto' => 'Generated from the name',
             'parent' => 'Parent category',
             'description' => 'Description',
             'image' => 'Image',

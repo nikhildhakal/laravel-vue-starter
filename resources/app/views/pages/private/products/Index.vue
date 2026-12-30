@@ -81,6 +81,9 @@
                         {{ props.item.is_active ? trans('products.status.active') : trans('products.status.inactive') }}
                     </span>
                 </template>
+                <template v-slot:content-deleted_at="props">
+                    <span class="whitespace-nowrap">{{ props.item.deleted_at }}</span>
+                </template>
                 <template v-slot:content-featured="props">
                     <span :class="props.item.featured ? 'badge-secondary' : 'badge-ghost'" class="badge badge-sm">
                         {{ props.item.featured ? trans('products.status.featured') : trans('products.status.standard') }}
@@ -106,8 +109,8 @@
                     <section>
                         <h4 class="font-semibold mb-3">{{ trans('products.labels.name') }}</h4>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextInput name="name" :required="true" v-model="drawer.form.name" @update:modelValue="updateSlug" :label="trans('products.labels.name')"/>
-                            <TextInput name="slug" :readonly="true" v-model="drawer.form.slug" :label="trans('products.labels.slug')"/>
+                            <TextInput name="name" :required="true" v-model="drawer.form.name" :label="trans('products.labels.name')"/>
+                            <TextInput name="slug" :placeholder="drawer.mode === 'create' ? trans('products.labels.slug_auto') : null" v-model="drawer.form.slug" :label="trans('products.labels.slug')"/>
                             <TextInput name="sku" v-model="drawer.form.sku" :label="trans('products.labels.sku')"/>
                             <Dropdown name="category" :required="true" :options="drawer.properties.categories" v-model="drawer.form.category" :label="trans('products.labels.category')"/>
                         </div>
@@ -116,11 +119,11 @@
 
                     <section class="border-t border-base-300/50 pt-5">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <TextInput type="number" name="price" :required="true" min="0" step="0.01" v-model="drawer.form.price" :label="trans('products.labels.price')"/>
-                            <TextInput type="number" name="sale_price" min="0" step="0.01" v-model="drawer.form.sale_price" :label="trans('products.labels.sale_price')"/>
-                            <TextInput type="number" name="quantity" :required="true" min="0" step="1" v-model="drawer.form.quantity" :label="trans('products.labels.quantity')"/>
+                            <TextInput type="number" name="price" :required="true" min="0" max="99999999.99" step="0.01" v-model="drawer.form.price" :label="trans('products.labels.price')"/>
+                            <TextInput type="number" name="sale_price" min="0" max="99999999.99" step="0.01" v-model="drawer.form.sale_price" :label="trans('products.labels.sale_price')"/>
+                            <TextInput type="number" name="quantity" :required="true" min="0" max="4294967295" step="1" v-model="drawer.form.quantity" :label="trans('products.labels.quantity')"/>
                             <div class="grid grid-cols-2 gap-2">
-                                <TextInput type="number" name="size_value" min="0" step="0.01" v-model="drawer.form.size_value" :label="trans('products.labels.size_value')"/>
+                                <TextInput type="number" name="size_value" min="0" max="999999.99" step="0.01" v-model="drawer.form.size_value" :label="trans('products.labels.size_value')"/>
                                 <Dropdown name="size_unit" :options="drawer.properties.size_units" v-model="drawer.form.size_unit" :label="trans('products.labels.size_unit')"/>
                             </div>
                         </div>
@@ -207,6 +210,7 @@ export default defineComponent({
 
         const mainQuery = reactive({
             page: 1,
+            trashed: false,
             search: '',
             sort: '',
             filters: {
@@ -220,33 +224,54 @@ export default defineComponent({
         const filterProperties = reactive({categories: []});
         const page = reactive({
             id: 'list_products',
-            title: trans('global.pages.products'),
-            breadcrumbs: [{name: trans('global.pages.products'), to: toUrl('/products/list'), active: true}],
-            actions: [
-                {id: 'filters', name: trans('global.buttons.filters'), icon: 'filter', theme: 'outline'},
-                ...(authStore.hasAbilities(abilities.CREATE_PRODUCT) ? [{id: 'new', name: trans('global.buttons.add_new'), icon: 'plus'}] : []),
-            ],
+            title: '',
+            breadcrumbs: [],
+            actions: [],
             toggleFilters: false,
         });
 
         const table = reactive({
-            headers: {
+            headers: {},
+            sorting: {name: true, price: true, quantity: true, is_active: true, featured: true},
+            pagination: {meta: null, links: null},
+            actions: {},
+            loading: false,
+            records: [],
+        });
+
+        const canDelete = authStore.hasAbilities(abilities.DELETE_PRODUCT);
+
+        function showView(trashed) {
+            const title = trans(trashed ? 'products.labels.deleted_records' : 'global.pages.products');
+
+            mainQuery.trashed = trashed;
+            mainQuery.page = 1;
+            page.title = title;
+            page.breadcrumbs = [{name: title, to: toUrl('/products/list'), active: true}];
+            page.actions = [
+                {id: 'filters', name: trans('global.buttons.filters'), icon: 'filter', theme: 'outline'},
+                ...(trashed ? [{id: 'active', name: trans('products.labels.active_records'), icon: 'angle-left', theme: 'outline'}] : []),
+                ...(!trashed && canDelete ? [{id: 'deleted', name: trans('products.labels.deleted_records'), icon: 'trash', theme: 'outline'}] : []),
+                ...(!trashed && authStore.hasAbilities(abilities.CREATE_PRODUCT) ? [{id: 'new', name: trans('global.buttons.add_new'), icon: 'plus'}] : []),
+            ];
+            table.headers = {
                 name: trans('products.labels.name'),
                 category: trans('products.labels.category'),
                 price: trans('products.labels.price'),
                 quantity: trans('products.labels.stock'),
-                is_active: trans('products.labels.is_active'),
-                featured: trans('products.labels.featured'),
-            },
-            sorting: {name: true, price: true, quantity: true, is_active: true, featured: true},
-            pagination: {meta: null, links: null},
-            actions: {
+                ...(trashed ? {deleted_at: trans('products.labels.deleted_at')} : {
+                    is_active: trans('products.labels.is_active'),
+                    featured: trans('products.labels.featured'),
+                }),
+            };
+            table.actions = trashed ? {
+                restore: {id: 'restore', name: trans('products.actions.restore'), icon: 'refresh', showName: false},
+                force_delete: {id: 'force_delete', name: trans('products.actions.force_delete'), icon: 'trash', showName: false, danger: true},
+            } : {
                 ...(authStore.hasAbilities(abilities.EDIT_PRODUCT) ? {edit: {id: 'edit', name: trans('global.actions.edit'), icon: 'edit', showName: false}} : {}),
-                ...(authStore.hasAbilities(abilities.DELETE_PRODUCT) ? {delete: {id: 'delete', name: trans('global.actions.delete'), icon: 'trash', showName: false, danger: true}} : {}),
-            },
-            loading: false,
-            records: [],
-        });
+                ...(canDelete ? {delete: {id: 'delete', name: trans('global.actions.delete'), icon: 'trash', showName: false, danger: true}} : {}),
+            };
+        }
 
         const drawer = reactive({
             open: false,
@@ -373,16 +398,6 @@ export default defineComponent({
             };
         }
 
-        function updateSlug(name) {
-            drawer.form.slug = name
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .toLowerCase()
-                .trim()
-                .replace(/[^a-z0-9]+/g, '-')
-                .replace(/^-+|-+$/g, '');
-        }
-
         function onDrawerSubmit() {
             const form = document.getElementById(formId.value);
             if (!form || !form.reportValidity()) return;
@@ -405,6 +420,8 @@ export default defineComponent({
         function onPageAction(params) {
             if (params.action.id === 'filters') page.toggleFilters = !page.toggleFilters;
             if (params.action.id === 'new') openCreateDrawer();
+            if (params.action.id === 'deleted') showView(true);
+            if (params.action.id === 'active') showView(false);
         }
         function onFiltersClear() {
             mainQuery.filters.category_id.value = null;
@@ -413,24 +430,47 @@ export default defineComponent({
         function onTableAction(params) {
             if (params.action.id === 'edit') return openEditDrawer(params.item.id);
             if (params.action.id === 'delete') {
-                alertHelpers.confirmDanger(() => service.delete(params.item.id)
-                    .then((response) => { toastStore.success(response.data.message); fetchPage(mainQuery); })
-                    .catch((error) => toastStore.error(getResponseError(error))));
+                alertHelpers.confirmDanger(() => runRowAction(service.delete(params.item.id)));
+            }
+            if (params.action.id === 'restore') runRowAction(service.restore(params.item.id));
+            if (params.action.id === 'force_delete') {
+                alertHelpers.confirmDanger(
+                    () => runRowAction(service.forceDelete(params.item.id)),
+                    null,
+                    trans('products.messages.confirm_force_delete'),
+                    params.item.name,
+                );
             }
         }
 
+        function runRowAction(request) {
+            request.then((response) => { toastStore.success(response.data.message); fetchPage(mainQuery); })
+                .catch((error) => toastStore.error(getResponseError(error)));
+        }
+
+        let latestFetch = 0;
+
         function fetchPage(params) {
+            const fetchId = ++latestFetch;
             table.records = [];
             table.loading = true;
-            service.index(prepareQuery(params)).then((response) => {
+            service.index({...prepareQuery(params), ...(params.trashed ? {trashed: 1} : {})}).then((response) => {
+                // Ignore a slow response for a view the user has already left.
+                if (fetchId !== latestFetch) return;
+                if (response.data.meta.current_page > response.data.meta.last_page) {
+                    mainQuery.page = response.data.meta.last_page;
+                    return;
+                }
                 table.records = response.data.data;
                 table.pagination.meta = response.data.meta;
                 table.pagination.links = response.data.links;
                 if (response.data.properties) applyProperties(response.data.properties);
-            }).catch((error) => toastStore.error(getResponseError(error)))
-                .finally(() => { table.loading = false; });
+            }).catch((error) => { if (fetchId === latestFetch) toastStore.error(getResponseError(error)); })
+                .finally(() => { if (fetchId === latestFetch) table.loading = false; });
         }
 
+        showView(false);
+        watch(() => mainQuery.filters, () => { mainQuery.page = 1; }, {deep: true});
         watch(mainQuery, () => fetchPage(mainQuery));
         onMounted(() => {
             fetchPage(mainQuery);
@@ -439,7 +479,7 @@ export default defineComponent({
         return {
             trans, page, table, drawer, formId, mainQuery, filterProperties,
             onTablePageChange, onTableAction, onTableSort, onPageAction, onFiltersClear,
-            closeDrawer, onDrawerSubmit, onGalleryFilesSelected, removeGalleryItem, moveGalleryItem, updateSlug,
+            closeDrawer, onDrawerSubmit, onGalleryFilesSelected, removeGalleryItem, moveGalleryItem,
         };
     },
 });

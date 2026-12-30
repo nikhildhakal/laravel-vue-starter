@@ -283,6 +283,19 @@ class CategoryCrudTest extends TestCase
         $category->delete();
     }
 
+    public function test_category_with_only_deleted_products_cannot_be_deleted(): void
+    {
+        $this->actingAsAdmin();
+        $category = Category::factory()->create();
+        Product::factory()->for($category)->create()->delete();
+
+        $this->deleteJson("/api/categories/{$category->id}")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', trans('frontend.categories.validation.has_deleted_products'));
+
+        $this->assertModelExists($category);
+    }
+
     public function test_database_restricts_deleting_a_category_with_products(): void
     {
         $category = Category::factory()->create();

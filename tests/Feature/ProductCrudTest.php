@@ -263,18 +263,176 @@ class ProductCrudTest extends TestCase
             ->assertJsonValidationErrors(['gallery_order', 'gallery_uploads']);
     }
 
-    public function test_admin_can_delete_a_product_and_its_media(): void
+    public function test_deleting_a_product_soft_deletes_it_and_keeps_its_images(): void
     {
         Storage::fake('public');
         $this->actingAsAdmin();
-        $product = Product::factory()->create();
+        $product = Product::factory()->create(['image' => 'products/legacy.jpg']);
+        Storage::disk('public')->put('products/legacy.jpg', 'legacy');
         $media = $product->addMedia(UploadedFile::fake()->image('product.jpg'))->toMediaCollection('images');
-        $path = $media->getPathRelativeToRoot();
 
         $this->deleteJson("/api/products/{$product->id}")->assertOk();
 
+        $this->assertSoftDeleted($product);
+        $this->assertModelExists($media);
+        Storage::disk('public')->assertExists($media->getPathRelativeToRoot());
+        Storage::disk('public')->assertExists('products/legacy.jpg');
+        $this->getJson("/api/products/{$product->id}")->assertNotFound();
+        $this->getJson('/api/products')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_creating_without_a_slug_generates_a_unique_one(): void
+    {
+        $this->actingAsAdmin();
+        $category = Category::factory()->create();
+        Product::factory()->for($category)->create(['slug' => 'raw-honey']);
+        Product::factory()->for($category)->create(['slug' => 'raw-honey-2'])->delete();
+
+        $this->postJson('/api/products', [...$this->validProductData($category), 'slug' => ''])
+            ->assertSuccessful()
+            ->assertJsonPath('record.slug', 'raw-honey-3');
+    }
+
+    public function test_generated_slug_fits_the_column_when_a_suffix_is_added(): void
+    {
+        $name = str_repeat('a', 255);
+        Product::factory()->create(['slug' => $name]);
+
+        $product = Product::factory()->create(['name' => $name, 'slug' => null]);
+
+        $this->assertSame(str_repeat('a', 253).'-2', $product->slug);
+    }
+
+    public function test_numbers_too_large_for_their_columns_are_rejected(): void
+    {
+        $this->actingAsAdmin();
+        $category = Category::factory()->create();
+        $tooLarge = ['price' => '100000000.00', 'quantity' => 4294967296, 'size_value' => '1000000'];
+
+        $this->postJson('/api/products', [...$this->validProductData($category), ...$tooLarge])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['price', 'quantity', 'size_value']);
+
+        $product = Product::factory()->for($category)->create();
+
+        $this->patchJson("/api/products/{$product->id}", [...$this->validProductData($category), ...$tooLarge])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['price', 'quantity', 'size_value']);
+    }
+
+    public function test_largest_storable_price_is_accepted(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->postJson('/api/products', [
+            ...$this->validProductData(Category::factory()->create()),
+            'price' => '99999999.99',
+        ])->assertSuccessful();
+    }
+
+    public function test_blank_sku_sent_by_the_form_is_stored_as_null(): void
+    {
+        $this->actingAsAdmin();
+        $category = Category::factory()->create();
+        $payload = [...$this->validProductData($category), 'slug' => '', 'sku' => 'null'];
+
+        $this->postJson('/api/products', $payload)->assertSuccessful()->assertJsonPath('record.sku', null);
+        $this->postJson('/api/products', $payload)->assertSuccessful()->assertJsonPath('record.sku', null);
+
+        $product = Product::factory()->for($category)->create();
+        $this->patchJson("/api/products/{$product->id}", $payload)->assertOk()->assertJsonPath('record.sku', null);
+    }
+
+    public function test_sku_of_a_deleted_product_is_rejected_with_an_explanation(): void
+    {
+        $this->actingAsAdmin();
+        $category = Category::factory()->create();
+        Product::factory()->for($category)->create(['sku' => 'HONEY-001'])->delete();
+
+        $this->postJson('/api/products', $this->validProductData($category))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['sku' => trans('frontend.products.validation.sku_taken')]);
+    }
+
+    public function test_deleted_products_are_listed_separately(): void
+    {
+        $this->actingAsAdmin();
+        Product::factory()->create();
+        $olderDeletion = Product::factory()->create(['name' => 'Lemon Tea']);
+        $newerDeletion = Product::factory()->create(['name' => 'Raw Honey']);
+        $newerDeletion->delete();
+        $this->travel(-1)->days();
+        $olderDeletion->delete();
+        $this->travelBack();
+
+        $this->getJson('/api/products?trashed=1')
+            ->assertOk()
+            ->assertJsonPath('data.*.id', [$newerDeletion->id, $olderDeletion->id])
+            ->assertJsonPath('data.1.deleted_at', '1 day ago');
+
+        $this->getJson('/api/products?trashed=1&search=lemon')
+            ->assertOk()
+            ->assertJsonPath('data.*.id', [$olderDeletion->id]);
+    }
+
+    public function test_deleted_product_can_be_restored(): void
+    {
+        $this->actingAsAdmin();
+        $product = Product::factory()->create();
+        $product->delete();
+
+        $this->postJson("/api/products/{$product->id}/restore")
+            ->assertOk()
+            ->assertJsonPath('message', trans('frontend.products.messages.restored'));
+
+        $this->assertNotSoftDeleted($product);
+    }
+
+    public function test_deleted_product_can_be_permanently_deleted_with_its_images(): void
+    {
+        Storage::fake('public');
+        $this->actingAsAdmin();
+        $product = Product::factory()->create(['image' => 'products/legacy.jpg']);
+        Storage::disk('public')->put('products/legacy.jpg', 'legacy');
+        $media = $product->addMedia(UploadedFile::fake()->image('product.jpg'))->toMediaCollection('images');
+        $path = $media->getPathRelativeToRoot();
+        $product->delete();
+
+        $this->deleteJson("/api/products/{$product->id}/force")
+            ->assertOk()
+            ->assertJsonPath('message', trans('frontend.products.messages.permanently_deleted'));
+
         $this->assertModelMissing($product);
+        $this->assertModelMissing($media);
         Storage::disk('public')->assertMissing($path);
+        Storage::disk('public')->assertMissing('products/legacy.jpg');
+    }
+
+    public function test_active_products_cannot_be_restored_or_permanently_deleted(): void
+    {
+        $this->actingAsAdmin();
+        $product = Product::factory()->create();
+
+        $this->postJson("/api/products/{$product->id}/restore")->assertNotFound();
+        $this->deleteJson("/api/products/{$product->id}/force")->assertNotFound();
+
+        $this->assertNotSoftDeleted($product);
+    }
+
+    public function test_managing_deleted_products_requires_the_delete_ability(): void
+    {
+        $user = User::factory()->create();
+        Bouncer::allow($user)->to(['list', 'view', 'edit'], Product::class);
+        Sanctum::actingAs($user);
+        $product = Product::factory()->create();
+        $product->delete();
+
+        $this->getJson('/api/products')->assertOk();
+        $this->getJson('/api/products?trashed=1')->assertForbidden();
+        $this->postJson("/api/products/{$product->id}/restore")->assertForbidden();
+        $this->deleteJson("/api/products/{$product->id}/force")->assertForbidden();
+
+        $this->assertSoftDeleted($product);
     }
 
     /**

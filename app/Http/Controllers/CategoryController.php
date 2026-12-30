@@ -118,6 +118,13 @@ class CategoryController extends Controller
             );
         }
 
+        if ($category->products()->onlyTrashed()->exists()) {
+            return $this->responseFail(
+                trans('frontend.categories.validation.has_deleted_products'),
+                code: 422,
+            );
+        }
+
         try {
             if ($this->categoryService->delete($category)) {
                 return $this->responseDeleteSuccess();

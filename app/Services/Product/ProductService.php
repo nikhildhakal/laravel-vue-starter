@@ -19,7 +19,10 @@ class ProductService
      */
     public function index(array $data): AnonymousResourceCollection
     {
-        $query = Product::query()->with(['category:id,name', 'media']);
+        $trashed = (bool) ($data['trashed'] ?? false);
+        $query = Product::query()
+            ->with(['category:id,name', 'media'])
+            ->when($trashed, fn (Builder $query) => $query->onlyTrashed());
 
         $this->applySearch($query, $data['search'] ?? null);
         $this->applyFilters($query, $data['filters'] ?? []);
@@ -27,7 +30,7 @@ class ProductService
         if (! empty($data['sort_by']) && ! empty($data['sort'])) {
             $query->orderBy($data['sort_by'], strtolower($data['sort']));
         } else {
-            $query->latest();
+            $query->latest($trashed ? 'deleted_at' : 'created_at');
         }
 
         return ProductResource::collection($query->paginate($data['per_page'] ?? 10));
@@ -79,8 +82,21 @@ class ProductService
 
     public function delete(Product $product): bool
     {
+        return (bool) $product->delete();
+    }
+
+    public function restore(Product $product): bool
+    {
+        return (bool) $product->restore();
+    }
+
+    /**
+     * Permanently delete a product along with its images.
+     */
+    public function forceDelete(Product $product): bool
+    {
         $legacyImagePath = $product->image;
-        $deleted = (bool) $product->delete();
+        $deleted = (bool) $product->forceDelete();
 
         if ($deleted && $legacyImagePath !== null && Str::startsWith($legacyImagePath, 'products/')) {
             Storage::disk('public')->delete($legacyImagePath);

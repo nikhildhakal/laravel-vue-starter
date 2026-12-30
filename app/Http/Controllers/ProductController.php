@@ -22,6 +22,10 @@ class ProductController extends Controller
     {
         $this->authorize('list', Product::class);
 
+        if ($request->boolean('trashed')) {
+            $this->authorize('delete', Product::class);
+        }
+
         return $this->productService
             ->index($request->validated())
             ->additional(['properties' => $this->properties()]);
@@ -88,6 +92,26 @@ class ProductController extends Controller
 
         return $this->productService->delete($product)
             ? $this->responseDeleteSuccess()
+            : $this->responseDeleteFail();
+    }
+
+    public function restore(Product $product): JsonResponse
+    {
+        $this->authorize('delete', $product);
+        abort_unless($product->trashed(), 404);
+
+        return $this->productService->restore($product)
+            ? $this->responseSuccess(trans('frontend.products.messages.restored'))
+            : $this->responseUpdateFail();
+    }
+
+    public function forceDestroy(Product $product): JsonResponse
+    {
+        $this->authorize('delete', $product);
+        abort_unless($product->trashed(), 404);
+
+        return $this->productService->forceDelete($product)
+            ? $this->responseSuccess(trans('frontend.products.messages.permanently_deleted'))
             : $this->responseDeleteFail();
     }
 

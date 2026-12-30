@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
@@ -14,9 +15,16 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 class Product extends Model implements HasMedia
 {
-    use HasFactory, InteractsWithMedia;
+    use HasFactory, InteractsWithMedia, SoftDeletes;
 
     public const SIZE_UNITS = ['mg', 'gm', 'kg', 'ml', 'l', 'cm', 'm', 'pcs'];
+
+    /** Largest values the matching database columns can store. */
+    public const MAX_PRICE = '99999999.99';
+
+    public const MAX_QUANTITY = 4294967295;
+
+    public const MAX_SIZE_VALUE = '999999.99';
 
     protected $fillable = [
         'category_id',
@@ -44,9 +52,25 @@ class Product extends Model implements HasMedia
     {
         static::creating(function (Product $product): void {
             if (empty($product->slug)) {
-                $product->slug = Str::slug($product->name);
+                $product->slug = self::uniqueSlug($product->name);
             }
         });
+    }
+
+    /**
+     * Deleted products keep their slug, so they count as taken.
+     */
+    public static function uniqueSlug(string $name): string
+    {
+        $base = Str::substr(Str::slug($name), 0, 255);
+        $slug = $base;
+
+        for ($number = 2; $base !== '' && self::withTrashed()->where('slug', $slug)->exists(); $number++) {
+            $suffix = '-'.$number;
+            $slug = Str::substr($base, 0, 255 - strlen($suffix)).$suffix;
+        }
+
+        return $slug;
     }
 
     /**

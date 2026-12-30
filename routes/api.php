@@ -42,6 +42,8 @@ Route::middleware(['auth:sanctum', 'apply_locale'])->group(function () {
     /**
      * Products
      */
+    Route::post('/products/{product}/restore', [ProductController::class, 'restore'])->withTrashed();
+    Route::delete('/products/{product}/force', [ProductController::class, 'forceDestroy'])->withTrashed();
     Route::resource('products', ProductController::class);
 
     /**

@@ -72,6 +72,7 @@ return [
         'validation' => [
             'parent_cycle' => 'The selected parent would create a category cycle.',
             'has_products' => 'A category containing products cannot be deleted.',
+            'has_deleted_products' => 'This category still has deleted products linked to it, so it cannot be deleted.',
             'has_children' => 'A category containing subcategories cannot be deleted.',
         ],
     ],
@@ -88,6 +89,7 @@ return [
             'id' => 'ID',
             'name' => 'Name',
             'slug' => 'Slug',
+            'slug_auto' => 'Generated from the name',
             'sku' => 'SKU',
             'category' => 'Category',
             'description' => 'Description',
@@ -103,9 +105,23 @@ return [
             'gallery_help' => 'Upload up to five images. The first image is the cover.',
             'new_record' => 'New Product',
             'edit_record' => 'Edit Product',
+            'deleted_records' => 'Deleted products',
+            'active_records' => 'Back to products',
+            'deleted_at' => 'Deleted',
+        ],
+        'actions' => [
+            'restore' => 'Restore',
+            'force_delete' => 'Delete permanently',
+        ],
+        'messages' => [
+            'restored' => 'Product restored.',
+            'permanently_deleted' => 'Product permanently deleted.',
+            'confirm_force_delete' => 'This permanently deletes the product and its images. It cannot be undone.',
         ],
         'validation' => [
             'gallery_order' => 'The submitted product gallery is invalid.',
+            'slug_taken' => 'This slug is already used by another product, which may be a deleted one.',
+            'sku_taken' => 'This SKU is already used by another product, which may be a deleted one.',
         ],
     ],
     'messages' => [

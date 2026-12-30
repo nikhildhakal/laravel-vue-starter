@@ -56,6 +56,7 @@ class ProductResource extends JsonResource
                 ]),
             'created_at' => $this->created_at?->diffForHumans(),
             'updated_at' => $this->updated_at?->diffForHumans(),
+            'deleted_at' => $this->deleted_at?->diffForHumans(),
         ];
     }
 

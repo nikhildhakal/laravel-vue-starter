@@ -18,6 +18,14 @@ export default class ProductService extends ModelService {
         });
     }
 
+    public restore(objectId) {
+        return this.post(this.url + `/${objectId}/restore`, {});
+    }
+
+    public forceDelete(objectId) {
+        return super.delete(`${objectId}/force`);
+    }
+
     private toFormData(payload): FormData {
         const formData = new FormData();
 

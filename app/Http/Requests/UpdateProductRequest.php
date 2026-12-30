@@ -22,7 +22,7 @@ class UpdateProductRequest extends BaseRequest
             }
         }
 
-        if (is_string($this->input('sku'))) {
+        if (! array_key_exists('sku', $normalized) && is_string($this->input('sku'))) {
             $normalized['sku'] = blank(trim((string) $this->input('sku')))
                 ? null
                 : trim((string) $this->input('sku'));
@@ -51,10 +51,10 @@ class UpdateProductRequest extends BaseRequest
             'slug' => ['required', 'string', 'max:255', Rule::unique(Product::class, 'slug')->ignore($product)],
             'sku' => ['nullable', 'string', 'max:255', Rule::unique(Product::class, 'sku')->ignore($product)],
             'description' => ['nullable', 'string'],
-            'price' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'price' => ['required', 'numeric', 'min:0', 'max:'.Product::MAX_PRICE, 'decimal:0,2'],
             'sale_price' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'lte:price'],
-            'quantity' => ['required', 'integer', 'min:0'],
-            'size_value' => ['nullable', 'numeric', 'gt:0', 'required_with:size_unit'],
+            'quantity' => ['required', 'integer', 'min:0', 'max:'.Product::MAX_QUANTITY],
+            'size_value' => ['nullable', 'numeric', 'gt:0', 'max:'.Product::MAX_SIZE_VALUE, 'required_with:size_unit'],
             'size_unit' => ['nullable', Rule::in(Product::SIZE_UNITS), 'required_with:size_value'],
             'featured' => ['required', 'boolean'],
             'is_active' => ['required', 'boolean'],
@@ -68,6 +68,17 @@ class UpdateProductRequest extends BaseRequest
                 'extensions:jpg,jpeg,png,webp',
                 'max:5120',
             ],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'slug.unique' => trans('frontend.products.validation.slug_taken'),
+            'sku.unique' => trans('frontend.products.validation.sku_taken'),
         ];
     }
 

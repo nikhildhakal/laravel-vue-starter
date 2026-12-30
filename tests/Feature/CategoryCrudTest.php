@@ -119,6 +119,30 @@ class CategoryCrudTest extends TestCase
         ]);
     }
 
+    public function test_creating_without_a_slug_generates_a_unique_one(): void
+    {
+        $this->actingAsAdmin();
+        Category::factory()->create(['slug' => 'fresh-produce']);
+
+        $this->postJson('/api/categories', [
+            'name' => 'Fresh Produce',
+            'featured' => false,
+            'is_active' => true,
+            'sort_order' => 0,
+        ])
+            ->assertSuccessful()
+            ->assertJsonPath('record.slug', 'fresh-produce-2');
+    }
+
+    public function test_category_model_generates_a_unique_slug(): void
+    {
+        Category::factory()->create(['slug' => 'fresh-produce']);
+
+        $category = Category::factory()->create(['name' => 'Fresh Produce', 'slug' => null]);
+
+        $this->assertSame('fresh-produce-2', $category->slug);
+    }
+
     public function test_category_validation_rejects_duplicate_slugs_and_invalid_values(): void
     {
         $this->actingAsAdmin();
